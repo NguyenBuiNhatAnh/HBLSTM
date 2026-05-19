@@ -1,0 +1,16 @@
+{
+  "seq_len": 3,
+  "input_size": 7,
+  "hblstm_hidden_size": 64,
+  "cnnlstm_hidden_size": 64,
+  "features_cols": [
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "timestamp",
+    "EMA5"
+  ],
+  "target_col": "close"
+}
