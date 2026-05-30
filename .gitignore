@@ -2,3 +2,5 @@ data/stock_data/
 venv/
 runtime_assets/
 checkpoint/
+__pycache__/
+*.pyc
