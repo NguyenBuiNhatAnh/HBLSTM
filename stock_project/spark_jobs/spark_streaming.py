@@ -19,6 +19,34 @@ import numpy as np
 from minio import Minio
 # from support_func import load_models, inverse_close, post_prediction, load_all_runtime_states
 from support_func import *
+import pickle
+
+def load_buffer(client, symbol, seq_len):
+    try:
+        obj = client.get_object("bucket-buffer", f"{symbol}/buffer_latest.pkl")
+        data = pickle.loads(obj.read())
+        return data[-seq_len:]
+    except:
+        return []
+
+def save_buffer(client, symbol, buffer):
+    raw = io.BytesIO(pickle.dumps(buffer[-3:]))
+    client.put_object(
+        "bucket-buffer",
+        f"{symbol}/buffer_latest.pkl",
+        raw, length=raw.getbuffer().nbytes,
+    )
+
+# def save_hblstm_weights(client, symbol, model):
+#     try:
+#         raw = io.BytesIO(pickle.dumps(model))
+#         client.put_object(
+#             "bucket-models",
+#             f"{symbol}/hblstm_weights_latest.pkl",
+#             raw, length=raw.getbuffer().nbytes,
+#         )
+#     except Exception as e:
+#         log.error(f"[SAVE WEIGHTS ERROR] {symbol}: {e}")
 
 
 
@@ -82,9 +110,12 @@ def process_partition(rows):
     client = Minio(
         MINIO_ENDPOINT, access_key=ACCESS_KEY, secret_key=SECRET_KEY, secure=False
     )
+    
+    if not client.bucket_exists("bucket-buffer"):
+        client.make_bucket("bucket-buffer")
 
     model_cache  = {}                  # symbol → (models, scaler, config)
-    buffer_cache = defaultdict(list)   # symbol → list of scaled feature vectors
+    buffer_cache = {}   # bỏ defaultdict, load lazy từ MinIO
     ema_state = load_all_runtime_states(client)                  # symbol → last EMA5
     row_cache    = defaultdict(list)   # symbol → raw rows để flush MinIO
 
@@ -100,9 +131,13 @@ def process_partition(rows):
         seq_len    = config["seq_len"]
         n_features = config["input_size"]
         target_idx = 3  # index cột 'close'
+        
+        if symbol not in buffer_cache:
+            buffer_cache[symbol] = load_buffer(client, symbol, seq_len)
 
         # ── EMA5 incremental ───────────────────────────────────────────────────
-        ema_state[symbol] = EMA_ALPHA * row.close + (1 - EMA_ALPHA) * ema_state[symbol]
+        # Sửa thành
+        ema_state[symbol] = EMA_ALPHA * row.close + (1 - EMA_ALPHA) * ema_state.get(symbol, row.close)
         ema5 = ema_state[symbol]
 
         # ── Timestamp numeric ──────────────────────────────────────────────────
@@ -194,6 +229,9 @@ def process_partition(rows):
             f"{sym}/stream_{int(time.time())}.parquet",
             buf, length=buf.getbuffer().nbytes,
         )
+    
+    for sym in buffer_cache:
+        save_buffer(client, sym, buffer_cache[sym])
 
 
 # ──────────────────────────────────────────────
